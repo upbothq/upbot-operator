@@ -1,5 +1,5 @@
 {{- /*
-Charts before 0.0.21 selected the operator pods with the app.kubernetes.io/instance label too. A Deployment's
+Charts up to 0.1.0 selected the operator pods with the app.kubernetes.io/instance label too. A Deployment's
 selector can't change, so before the upgrade this job deletes a Deployment that still has the old selector and
 Helm creates it again. Monitors are not touched: the operator is only stopped for the few seconds this takes.
 */}}
