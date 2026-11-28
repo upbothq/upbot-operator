@@ -2,6 +2,17 @@ apiVersion: v1
 entries:
   upbot-operator:
   - apiVersion: v2
+    appVersion: 0.4.0
+    created: "2026-11-28T22:48:57.698571739Z"
+    description: A Helm chart to distribute the project upbot-operator
+    digest: cfd540a17b656b69774b0a3cd14b77ecf8e64d4d9a304d4f12d4f386e17aa743
+    icon: https://upbot.app/favicons/dark/android-chrome-512x512.png
+    name: upbot-operator
+    type: application
+    urls:
+    - https://github.com/upbothq/upbot-operator/releases/download/v0.4.0/upbot-operator-0.4.0.tgz
+    version: 0.4.0
+  - apiVersion: v2
     appVersion: 0.3.0
     created: "2026-11-28T22:24:17.582403219Z"
     description: A Helm chart to distribute the project upbot-operator
@@ -111,4 +122,4 @@ entries:
     urls:
     - https://github.com/upbothq/upbot-operator/releases/download/v0.0.14/upbot-operator-0.0.14.tgz
     version: 0.0.14
-generated: "2026-11-28T22:24:17.5814009Z"
+generated: "2026-11-28T22:48:57.697528399Z"
