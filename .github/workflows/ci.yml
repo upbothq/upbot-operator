@@ -16,7 +16,7 @@ permissions:
 
 env:
   KIND_VERSION: v0.29.0
-  HELM_VERSION: v3.18.4
+  HELM_VERSION: v3.22.1
 
 jobs:
   lint:
