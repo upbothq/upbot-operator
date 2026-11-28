@@ -330,4 +330,34 @@ var _ = Describe("Monitor Controller", func() {
 		err := k8sClient.Get(ctx, key, &monitoringv1alpha1.Monitor{})
 		Expect(errors.IsNotFound(err)).To(BeTrue())
 	})
+
+	It("releases a Monitor whose deletion Upbot refuses, so its namespace can be deleted", func() {
+		reconcileOnce()
+		api.takeCalls()
+
+		api.respond(http.MethodDelete, http.StatusPaymentRequired, `{"message":"Upgrade your plan"}`)
+		Expect(k8sClient.Delete(ctx, getMonitor())).To(Succeed())
+		reconcileOnce()
+
+		err := k8sClient.Get(ctx, key, &monitoringv1alpha1.Monitor{})
+		Expect(errors.IsNotFound(err)).To(BeTrue())
+	})
+
+	It("keeps a Monitor while Upbot is down, and lets it go after a while", func() {
+		reconcileOnce()
+		api.takeCalls()
+
+		api.respond(http.MethodDelete, http.StatusServiceUnavailable, `{}`)
+		Expect(k8sClient.Delete(ctx, getMonitor())).To(Succeed())
+		_, err := reconciler.Reconcile(ctx, reconcile.Request{NamespacedName: key})
+		Expect(err).To(HaveOccurred())
+		Expect(getMonitor().Finalizers).To(ContainElement(monitorFinalizer))
+
+		deleting := getMonitor()
+		Expect(deletionCanWait(deleting, &http.Response{StatusCode: http.StatusServiceUnavailable})).To(BeTrue())
+		long := metav1.NewTime(time.Now().Add(-time.Hour))
+		deleting.DeletionTimestamp = &long
+		Expect(deletionCanWait(deleting, &http.Response{StatusCode: http.StatusServiceUnavailable})).To(BeFalse())
+		Expect(deletionCanWait(getMonitor(), &http.Response{StatusCode: http.StatusUnauthorized})).To(BeFalse())
+	})
 })

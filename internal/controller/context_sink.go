@@ -30,6 +30,8 @@ const (
 	maxRelease = 100
 	// How long to stop sending after Upbot refused the API key
 	pauseAfterRefusal = time.Hour
+	// Shortest time between two flushes triggered by critical events
+	minUrgentGap = 3 * time.Second
 )
 
 // incidentEvent is an event of POST /api/events.
@@ -162,6 +164,7 @@ func (s *EventSink) Start(ctx context.Context) error {
 	}
 	ticker := time.NewTicker(interval)
 	defer ticker.Stop()
+	var lastUrgent time.Time
 
 	for {
 		select {
@@ -173,6 +176,15 @@ func (s *EventSink) Start(ctx context.Context) error {
 		case <-ticker.C:
 			s.Flush(ctx)
 		case <-s.urgent():
+			// A burst of critical events (a node down) makes one request every few seconds at most
+			if wait := minUrgentGap - time.Since(lastUrgent); wait > 0 {
+				select {
+				case <-ctx.Done():
+					continue
+				case <-time.After(wait):
+				}
+			}
+			lastUrgent = time.Now()
 			s.Flush(ctx)
 		}
 	}

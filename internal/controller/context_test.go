@@ -446,3 +446,65 @@ var _ = Describe("Pod and node problems", func() {
 		Expect(nodeProblems(node)).To(Equal("DiskPressure, MemoryPressure, NotReady"))
 	})
 })
+
+var _ = Describe("Incident context cache", func() {
+	It("keeps only what the incident context reads of a pod", func() {
+		pod := &corev1.Pod{
+			ObjectMeta: metav1.ObjectMeta{
+				Name: "api-1", Labels: map[string]string{"app": "api"},
+				Annotations:   map[string]string{"big": "annotation"},
+				ManagedFields: []metav1.ManagedFieldsEntry{{Manager: "kubectl"}},
+			},
+			Spec: corev1.PodSpec{
+				NodeName:   "node-1",
+				Volumes:    []corev1.Volume{{Name: "data"}},
+				Containers: []corev1.Container{{Name: "api", Image: "api:v1", Env: []corev1.EnvVar{{Name: "A", Value: "b"}}}},
+			},
+			Status: corev1.PodStatus{Reason: "Evicted", ContainerStatuses: []corev1.ContainerStatus{{Name: "api", RestartCount: 2}}},
+		}
+
+		trimmed, err := trimPod(pod)
+		Expect(err).NotTo(HaveOccurred())
+		kept := trimmed.(*corev1.Pod)
+		Expect(kept.Labels).To(HaveKeyWithValue("app", "api"))
+		Expect(kept.Annotations).To(BeNil())
+		Expect(kept.ManagedFields).To(BeNil())
+		Expect(kept.Spec).To(Equal(corev1.PodSpec{NodeName: "node-1", Containers: []corev1.Container{{Name: "api", Image: "api:v1"}}}))
+		Expect(kept.Status.Reason).To(Equal("Evicted"))
+		Expect(kept.Status.ContainerStatuses).To(HaveLen(1))
+	})
+
+	It("keeps the selector, pod labels and images of a workload", func() {
+		deployment := &appsv1.Deployment{
+			ObjectMeta: metav1.ObjectMeta{Name: "api", Annotations: map[string]string{revisionAnnotation: "4"}},
+			Spec: appsv1.DeploymentSpec{
+				Selector: &metav1.LabelSelector{MatchLabels: map[string]string{"app": "api"}},
+				Template: corev1.PodTemplateSpec{
+					ObjectMeta: metav1.ObjectMeta{Labels: map[string]string{"app": "api"}, Annotations: map[string]string{"x": "y"}},
+					Spec:       corev1.PodSpec{Containers: []corev1.Container{{Name: "api", Image: "api:v1", Args: []string{"--big"}}}},
+				},
+			},
+		}
+
+		trimmed, err := trimWorkload(deployment)
+		Expect(err).NotTo(HaveOccurred())
+		kept := trimmed.(*appsv1.Deployment)
+		Expect(kept.Annotations).To(HaveKeyWithValue(revisionAnnotation, "4"))
+		Expect(kept.Spec.Selector.MatchLabels).To(HaveKeyWithValue("app", "api"))
+		Expect(kept.Spec.Template.Labels).To(HaveKeyWithValue("app", "api"))
+		Expect(kept.Spec.Template.Annotations).To(BeNil())
+		Expect(kept.Spec.Template.Spec.Containers).To(Equal([]corev1.Container{{Name: "api", Image: "api:v1"}}))
+	})
+
+	It("only reconciles a pod when what podEvents reads changes", func() {
+		pod := &corev1.Pod{Status: corev1.PodStatus{ContainerStatuses: []corev1.ContainerStatus{{Name: "api", RestartCount: 1}}}}
+		before := podProblemsKey(pod)
+
+		pod.Status.PodIP = "10.0.0.2"
+		pod.Status.Conditions = []corev1.PodCondition{{Type: corev1.PodReady, Status: corev1.ConditionFalse}}
+		Expect(podProblemsKey(pod)).To(Equal(before))
+
+		pod.Status.ContainerStatuses[0].RestartCount = 2
+		Expect(podProblemsKey(pod)).NotTo(Equal(before))
+	})
+})

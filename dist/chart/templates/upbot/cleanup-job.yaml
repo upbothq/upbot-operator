@@ -21,11 +21,25 @@ spec:
     spec:
       serviceAccountName: {{ include "upbot-operator.fullname" . }}-cleanup
       restartPolicy: Never
+      # Passes the restricted Pod Security Standard: a namespace enforcing it would refuse the pod and
+      # the uninstall would fail
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        seccompProfile:
+          type: RuntimeDefault
       containers:
       - name: cleanup
         image: {{ .Values.cleanup.image.repository }}:{{ .Values.cleanup.image.tag | default .Chart.AppVersion }}
         imagePullPolicy: {{ .Values.cleanup.image.pullPolicy }}
+        securityContext:
+          allowPrivilegeEscalation: false
+          capabilities:
+            drop: ["ALL"]
         env:
+        # kubectl writes its cache under HOME, the job doesn't run as root
+        - name: HOME
+          value: /tmp
         - name: CLEANUP_TIMEOUT
           value: {{ .Values.cleanup.timeout | quote }}
         - name: CLEANUP_DRY_RUN

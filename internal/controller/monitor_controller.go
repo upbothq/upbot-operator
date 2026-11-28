@@ -53,6 +53,8 @@ const (
 	rateLimitRequeue = time.Minute
 	// Longest API error body kept in the Ready condition
 	maxErrorMessage = 500
+	// Longest a Monitor waits for Upbot to be reachable before it is deleted without deleting its monitor
+	maxDeletionWait = 30 * time.Minute
 )
 
 // MonitorReconciler reconciles a Monitor object
@@ -301,6 +303,16 @@ func (r *MonitorReconciler) getRemoteMonitor(ctx context.Context, id string) (*r
 	return &payload.Data, resp, nil
 }
 
+// deletionCanWait says whether a failed deletion is worth retrying: not when Upbot refused it (revoked
+// key, plan without the API: it would refuse forever), and not past maxDeletionWait of rate limits
+// and outages.
+func deletionCanWait(monitor *monitoringv1alpha1.Monitor, httpResp *http.Response) bool {
+	if httpResp != nil && httpResp.StatusCode >= 400 && httpResp.StatusCode < 500 && httpResp.StatusCode != http.StatusTooManyRequests {
+		return false
+	}
+	return monitor.DeletionTimestamp == nil || time.Since(monitor.DeletionTimestamp.Time) < maxDeletionWait
+}
+
 // handleAPIError shows the API error on the Ready condition and picks when to try again
 func (r *MonitorReconciler) handleAPIError(ctx context.Context, monitor *monitoringv1alpha1.Monitor, reason string, httpResp *http.Response, err error) (ctrl.Result, error) {
 	logger := logf.FromContext(ctx)
@@ -387,14 +399,18 @@ func (r *MonitorReconciler) handleDeletion(ctx context.Context, monitor *monitor
 		logger.Info("Deleting monitor from Upbot", "externalID", monitor.Status.ExternalID)
 
 		_, httpResp, err := r.ApiClient.MonitorManagementAPI.DeleteASpecificMonitor(ctx, monitor.Status.ExternalID).Execute()
-		if err != nil {
-			if httpResp != nil && httpResp.StatusCode == http.StatusNotFound {
-				logger.Info("Monitor already deleted in Upbot", "externalID", monitor.Status.ExternalID)
-			} else {
-				return r.handleAPIError(ctx, monitor, "DeleteFailed", httpResp, err)
-			}
-		} else {
+		switch {
+		case err == nil:
 			logger.Info("Deleted monitor from Upbot", "externalID", monitor.Status.ExternalID)
+		case httpResp != nil && httpResp.StatusCode == http.StatusNotFound:
+			logger.Info("Monitor already deleted in Upbot", "externalID", monitor.Status.ExternalID)
+		case !deletionCanWait(monitor, httpResp):
+			// Holding the finalizer would block the namespace (and the Ingress) being deleted for as
+			// long as Upbot refuses: the monitor stays in Upbot, to delete from the dashboard
+			logger.Error(err, "Could not delete the monitor from Upbot, releasing it anyway: delete it in the Upbot dashboard",
+				"externalID", monitor.Status.ExternalID, "body", apiErrorBody(err))
+		default:
+			return r.handleAPIError(ctx, monitor, "DeleteFailed", httpResp, err)
 		}
 	}
 

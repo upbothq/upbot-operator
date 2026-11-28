@@ -71,7 +71,9 @@ func (r *RolloutContextReconciler) Reconcile(ctx context.Context, req ctrl.Reque
 
 // revisionStart is when the ReplicaSet of a revision was created, now when it can't be found.
 func (r *RolloutContextReconciler) revisionStart(ctx context.Context, deployment *appsv1.Deployment, revision string) (time.Time, error) {
-	var replicaSets appsv1.ReplicaSetList
+	// Only their metadata: the cache would otherwise hold the pod template of every old ReplicaSet
+	var replicaSets metav1.PartialObjectMetadataList
+	replicaSets.SetGroupVersionKind(appsv1.SchemeGroupVersion.WithKind("ReplicaSetList"))
 	if err := r.List(ctx, &replicaSets, client.InNamespace(deployment.Namespace)); err != nil {
 		return time.Time{}, err
 	}

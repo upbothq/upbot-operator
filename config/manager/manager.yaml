@@ -73,6 +73,12 @@ spec:
             secretKeyRef:
               name: upbot-api-key
               key: token
+        # The Go runtime collects garbage harder close to the container's memory limit instead of
+        # getting OOMKilled
+        - name: GOMEMLIMIT
+          valueFrom:
+            resourceFieldRef:
+              resource: limits.memory
         name: manager
         ports: []
         securityContext:

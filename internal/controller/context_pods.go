@@ -8,7 +8,10 @@ import (
 
 	corev1 "k8s.io/api/core/v1"
 	ctrl "sigs.k8s.io/controller-runtime"
+	"sigs.k8s.io/controller-runtime/pkg/builder"
 	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/event"
+	"sigs.k8s.io/controller-runtime/pkg/predicate"
 )
 
 // PodContextReconciler reports the pods of monitored workloads that get killed, crash, can't pull
@@ -38,8 +41,8 @@ func (r *PodContextReconciler) Reconcile(ctx context.Context, req ctrl.Request) 
 		return ctrl.Result{}, err
 	}
 
-	for _, event := range events {
-		r.Sink.Event(monitors, event.at, event.kind, event.severity, event.title, event.dedupeKey, event.details)
+	for _, found := range events {
+		r.Sink.Event(monitors, found.at, found.kind, found.severity, found.title, found.dedupeKey, found.details)
 	}
 	return ctrl.Result{}, nil
 }
@@ -152,9 +155,29 @@ func podTime(pod *corev1.Pod) time.Time {
 	return latest
 }
 
+// podProblemsKey sums up what podEvents reads, so the many pod updates that change nothing of it
+// (readiness, IPs, conditions) don't reconcile.
+func podProblemsKey(pod *corev1.Pod) string {
+	key := pod.Status.Reason
+	for _, status := range pod.Status.ContainerStatuses {
+		key += "|" + status.Name + ":" + strconv.Itoa(int(status.RestartCount))
+		if status.State.Waiting != nil {
+			key += ":" + status.State.Waiting.Reason
+		}
+	}
+	return key
+}
+
 func (r *PodContextReconciler) SetupWithManager(mgr ctrl.Manager) error {
 	return ctrl.NewControllerManagedBy(mgr).
-		For(&corev1.Pod{}).
+		For(&corev1.Pod{}, builder.WithPredicates(predicate.Funcs{
+			UpdateFunc: func(e event.UpdateEvent) bool {
+				oldPod, oldOk := e.ObjectOld.(*corev1.Pod)
+				newPod, newOk := e.ObjectNew.(*corev1.Pod)
+				return !oldOk || !newOk || podProblemsKey(oldPod) != podProblemsKey(newPod)
+			},
+			DeleteFunc: func(event.DeleteEvent) bool { return false },
+		})).
 		Named("context-pods").
 		Complete(r)
 }

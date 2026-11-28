@@ -48,6 +48,11 @@ manager:
         secretKeyRef:
           key: token
           name: upbot-api-key
+    # The Go runtime collects garbage harder close to the memory limit instead of getting OOMKilled
+    - name: GOMEMLIMIT
+      valueFrom:
+        resourceFieldRef:
+          resource: limits.memory
 
   ## Env overrides (--set manager.envOverrides.VAR=value)
   ## Same name in env above: this value takes precedence.
@@ -77,10 +82,13 @@ manager:
 
   ## Resource limits and requests
   ##
+  ## The incident context caches every pod and workload of the cluster: give it more memory on
+  ## clusters with thousands of pods
+  ##
   resources:
     limits:
       cpu: 500m
-      memory: 128Mi
+      memory: 256Mi
     requests:
       cpu: 10m
       memory: 64Mi
