@@ -29,11 +29,15 @@ import (
 	_ "k8s.io/client-go/plugin/pkg/client/auth"
 
 	upbot "github.com/upbothq/upbot-go-sdk"
+	corev1 "k8s.io/api/core/v1"
+	"k8s.io/apimachinery/pkg/fields"
 	"k8s.io/apimachinery/pkg/runtime"
 	utilruntime "k8s.io/apimachinery/pkg/util/runtime"
 	clientgoscheme "k8s.io/client-go/kubernetes/scheme"
 	ctrl "sigs.k8s.io/controller-runtime"
+	"sigs.k8s.io/controller-runtime/pkg/cache"
 	"sigs.k8s.io/controller-runtime/pkg/certwatcher"
+	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/healthz"
 	"sigs.k8s.io/controller-runtime/pkg/log/zap"
 	"sigs.k8s.io/controller-runtime/pkg/metrics/filters"
@@ -66,6 +70,7 @@ func main() {
 	var enableIngressWatcher bool
 	var ingressWatcherInterval string
 	var resyncPeriod time.Duration
+	var enableIncidentContext bool
 	var probeAddr string
 	var secureMetrics bool
 	var enableHTTP2 bool
@@ -80,6 +85,9 @@ func main() {
 		"Enable the Ingress Watcher controller that automatically creates Monitor resources for Ingress resources.")
 	flag.StringVar(&ingressWatcherInterval, "ingress-watcher-interval", "30",
 		"Default interval for monitors created by the Ingress Watcher (e.g., '30', '60', '300').")
+	flag.BoolVar(&enableIncidentContext, "incident-context", false,
+		"Send what happens around the monitors to Upbot: pods killed or crash looping, Services without ready "+
+			"endpoints, rollouts, nodes NotReady, failing probes. Upbot shows it next to the outages.")
 	flag.DurationVar(&resyncPeriod, "resync-period", 10*time.Minute,
 		"How often each Monitor is read back from Upbot to undo changes and deletions made there. 0 turns it off.")
 	flag.BoolVar(&secureMetrics, "metrics-secure", true,
@@ -190,8 +198,18 @@ func main() {
 		})
 	}
 
+	// The incident context watches every pod and Warning event of the cluster: the cache keeps them
+	// without their managed fields, and only the Warning events
+	cacheOptions := cache.Options{DefaultTransform: cache.TransformStripManagedFields()}
+	if enableIncidentContext {
+		cacheOptions.ByObject = map[client.Object]cache.ByObject{
+			&corev1.Event{}: {Field: fields.OneTermEqualSelector("type", corev1.EventTypeWarning)},
+		}
+	}
+
 	mgr, err := ctrl.NewManager(ctrl.GetConfigOrDie(), ctrl.Options{
 		Scheme:                 scheme,
+		Cache:                  cacheOptions,
 		Metrics:                metricsServerOptions,
 		WebhookServer:          webhookServer,
 		HealthProbeBindAddress: probeAddr,
@@ -222,6 +240,10 @@ func main() {
 
 	cfg := upbot.NewConfiguration()
 	cfg.AddDefaultHeader("Authorization", fmt.Sprintf("Bearer %s", token))
+	// Another Upbot API than api.upbot.app, for tests
+	if apiURL := os.Getenv("UPBOT_API_URL"); apiURL != "" {
+		cfg.Servers = upbot.ServerConfigurations{{URL: apiURL}}
+	}
 	apiClient := upbot.NewAPIClient(cfg)
 
 	if err := (&controller.MonitorReconciler{
@@ -234,6 +256,14 @@ func main() {
 		os.Exit(1)
 	}
 	// +kubebuilder:scaffold:builder
+
+	if enableIncidentContext {
+		setupLog.Info("Enabling the incident context")
+		if err := controller.SetupIncidentContext(mgr, apiClient, 10*time.Second); err != nil {
+			setupLog.Error(err, "unable to create the incident context controllers")
+			os.Exit(1)
+		}
+	}
 
 	// The chart's uninstall hook sets it so the Ingress watcher doesn't create the monitors it deletes again
 	if enableIngressWatcher && os.Getenv("UPBOT_UNINSTALLING") == "true" {

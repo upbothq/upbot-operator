@@ -21,12 +21,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"math/rand/v2"
 	"net/http"
 	"net/url"
 	"strconv"
-	"strings"
 	"time"
 
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
@@ -289,40 +287,9 @@ func (remote *remoteMonitor) changedFields(monitor *monitoringv1alpha1.Monitor) 
 // getRemoteMonitor reads a monitor from Upbot. The SDK has no method for GET /api/monitors/{id} yet,
 // so it sends the request itself with the SDK's server, headers and HTTP client.
 func (r *MonitorReconciler) getRemoteMonitor(ctx context.Context, id string) (*remoteMonitor, *http.Response, error) {
-	cfg := r.ApiClient.GetConfig()
-	base, err := cfg.ServerURLWithContext(ctx, "MonitorManagementAPIService.UpdateTheSpecifiedResourceInStorage")
-	if err != nil {
-		return nil, nil, err
-	}
-
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, strings.TrimSuffix(base, "/")+"/api/monitors/"+url.PathEscape(id), nil)
-	if err != nil {
-		return nil, nil, err
-	}
-	req.Header.Set("Accept", "application/json")
-	if cfg.UserAgent != "" {
-		req.Header.Set("User-Agent", cfg.UserAgent)
-	}
-	for name, value := range cfg.DefaultHeader {
-		req.Header.Set(name, value)
-	}
-
-	httpClient := cfg.HTTPClient
-	if httpClient == nil {
-		httpClient = http.DefaultClient
-	}
-	resp, err := httpClient.Do(req)
-	if err != nil {
-		return nil, nil, err
-	}
-	defer func() { _ = resp.Body.Close() }()
-
-	body, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	resp, body, err := upbotRequest(ctx, r.ApiClient, http.MethodGet, "/api/monitors/"+url.PathEscape(id), nil)
 	if err != nil {
 		return nil, resp, err
-	}
-	if resp.StatusCode >= http.StatusMultipleChoices {
-		return nil, resp, fmt.Errorf("GET /api/monitors/%s: %s: %s", id, resp.Status, body)
 	}
 
 	var payload struct {

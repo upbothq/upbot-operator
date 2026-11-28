@@ -68,6 +68,40 @@ deletes it with the Ingress. Annotations on the Ingress change what is monitored
 
 See [the annotations guide](docs/INGRESS_WATCHER_ANNOTATIONS.md) for the details.
 
+## Incident context
+
+With `upbot.incidentContext.enabled=true`, the operator tells Upbot what happens around your monitors, and
+Upbot shows it next to their outages and gives the probable cause in the alerts:
+
+| Event                                   | Severity |
+| --------------------------------------- | -------- |
+| Container OOMKilled or exiting in error | warning  |
+| Pod crash looping, image pull failing, evicted | warning |
+| Probe failing, pod not schedulable, volume not mounting | warning |
+| Service losing its last ready endpoint  | critical |
+| Node NotReady                           | critical |
+| Node under memory, disk or PID pressure | warning  |
+| Rollout started, complete or stuck      | info, warning when stuck |
+
+Each new revision of a Deployment is also sent as a deployment (`image r<revision>`), marked on the monitor's
+charts.
+
+A monitor of the Ingress watcher finds its pods through the Services of its Ingress. Point any other Monitor to
+its workload:
+
+```yaml
+spec:
+  type: http
+  target: https://api.example.com/health
+  interval: "60"
+  workloadRef:
+    kind: Deployment   # or StatefulSet, DaemonSet, in the Monitor's namespace
+    name: api
+```
+
+The operator then watches every pod, node and Warning event of the cluster, read only, and sends what concerns
+the monitors in batches every 10 seconds. The events API needs a paid plan, like the rest of the API.
+
 ## Chart values
 
 | Value                              | Default         | Description                                                        |
@@ -77,6 +111,7 @@ See [the annotations guide](docs/INGRESS_WATCHER_ANNOTATIONS.md) for the details
 | `upbot.resyncPeriod`               | `10m`           | How often monitors are compared with Upbot, `"0"` turns it off     |
 | `upbot.ingressWatcher.enable`      | `false`         | Create a monitor for each Ingress                                  |
 | `upbot.ingressWatcher.interval`    | `60`            | Interval of the Ingress monitors                                   |
+| `upbot.incidentContext.enabled`    | `false`         | Send what happens around the monitors to Upbot (see above)         |
 | `cleanup.enabled`                  | `true`          | On uninstall, delete the operator's monitors from Upbot            |
 | `crd.keep`                         | `true`          | Keep the CRD when the chart is uninstalled                         |
 | `prometheus.enabled`               | `false`         | Create a ServiceMonitor for the operator's metrics                 |

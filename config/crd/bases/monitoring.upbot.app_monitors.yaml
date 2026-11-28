@@ -89,6 +89,26 @@ spec:
                 - tcp
                 - dns
                 type: string
+              workloadRef:
+                description: |-
+                  WorkloadRef is the workload behind the monitor, in its namespace. With the incident context on
+                  (--incident-context), what happens to its pods is sent to Upbot next to the monitor's outages.
+                  Monitors created from an Ingress find their workloads through its Services without it.
+                properties:
+                  kind:
+                    enum:
+                    - Deployment
+                    - StatefulSet
+                    - DaemonSet
+                    type: string
+                  name:
+                    maxLength: 253
+                    minLength: 1
+                    type: string
+                required:
+                - kind
+                - name
+                type: object
             required:
             - interval
             - target

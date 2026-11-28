@@ -34,6 +34,22 @@ type MonitorSpec struct {
 	// Type of the monitor
 	// +kubebuilder:validation:Enum=http;ping;tcp;dns
 	Type string `json:"type"`
+
+	// WorkloadRef is the workload behind the monitor, in its namespace. With the incident context on
+	// (--incident-context), what happens to its pods is sent to Upbot next to the monitor's outages.
+	// Monitors created from an Ingress find their workloads through its Services without it.
+	// +optional
+	WorkloadRef *WorkloadRef `json:"workloadRef,omitempty"`
+}
+
+// WorkloadRef names a Deployment, StatefulSet or DaemonSet in the namespace of the Monitor.
+type WorkloadRef struct {
+	// +kubebuilder:validation:Enum=Deployment;StatefulSet;DaemonSet
+	Kind string `json:"kind"`
+
+	// +kubebuilder:validation:MinLength=1
+	// +kubebuilder:validation:MaxLength=253
+	Name string `json:"name"`
 }
 
 // MonitorStatus defines the observed state of Monitor.

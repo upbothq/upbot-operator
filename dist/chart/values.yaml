@@ -30,6 +30,7 @@ manager:
     - --resync-period={{ .Values.upbot.resyncPeriod }}
     - --enable-ingress-watcher={{ .Values.upbot.ingressWatcher.enable }}
     - --ingress-watcher-interval={{ .Values.upbot.ingressWatcher.interval }}
+    - --incident-context={{ .Values.upbot.incidentContext.enabled }}
 
   ## Health probes.
   ## The manager serves the liveness (/healthz) and readiness (/readyz) endpoints on this port.
@@ -235,6 +236,14 @@ upbot:
     enable: false
     # Interval of those monitors, in seconds: 30, 60, 120, 300 or 600
     interval: "60"
+
+  # [INCIDENT CONTEXT]: what happens around the monitors, sent to Upbot next to their outages
+  incidentContext:
+    # Send the pods of monitored workloads killed or crash looping, their Services losing every ready
+    # endpoint, rollouts, nodes going NotReady and failing probes. A Monitor finds its workload through
+    # spec.workloadRef, or through the Services of its Ingress for the Ingress watcher's monitors.
+    # The operator then watches every pod, node and Warning event of the cluster (read only).
+    enabled: false
 
 ## Cleanup when uninstalling the chart
 ##
